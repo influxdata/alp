@@ -53,10 +53,23 @@ type PairScorer<T> = fn(&[T], &[T], Exponents, usize, bool) -> Option<usize>;
 
 /// The fewest sampled values for which the search uses a vectorized pair scorer.
 ///
-/// On a short input the scalar path stops a pair after fewer values than a kernel that checks its
-/// bound once per chunk of eight, and the kernel's setup per pair is not paid back. At 24 values
-/// and above the AVX2 kernel was not slower than the scalar path on x86-64, with or without a
-/// hint, for decimal and integer inputs. The NEON kernel uses the same value.
+/// A kernel checks its bound once per chunk of eight values, and the scalar path checks it after
+/// the first four as well, so on a short input the scalar path can stop a pair sooner.
+///
+/// The AVX2 kernel takes any sample that fills one chunk. Over 8 to 23 values and without a hint
+/// it took 10 to 30% less time than the scalar path at the median of 18 kinds of input, and about
+/// half the time on NaN-heavy, outlier and six-decimal data. It is slower than the scalar path
+/// there on inputs whose pairs stop after four values: up to about 25% on two-valued data and on
+/// hinted one- and two-decimal data, and less on small integers.
+#[cfg(target_arch = "x86_64")]
+const PAIR_SCORER_MIN_LEN: usize = 8;
+
+/// The fewest sampled values for which the search uses a vectorized pair scorer.
+///
+/// Below 24 values the NEON kernel was slower than the scalar path on hinted one-decimal data,
+/// because the scalar path checks its bound after the first four values and the kernel after
+/// eight.
+#[cfg(not(target_arch = "x86_64"))]
 const PAIR_SCORER_MIN_LEN: usize = 24;
 
 mod private {
