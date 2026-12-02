@@ -1,0 +1,50 @@
+name: InfluxData CI
+
+on:
+  pull_request: {}
+  push:
+    branches: ["influxdata"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86-64
+            os: ubuntu-latest
+            rustflags: ""
+          # InfluxDB builds with AVX2 enabled for every crate, which compiles a different search
+          # path than the one a default build picks at runtime.
+          - name: x86-64, AVX2 enabled
+            os: ubuntu-latest
+            rustflags: "-C target-feature=+avx2"
+          # Upstream's CI runs on x86-64 only, so nothing else tests the NEON code.
+          - name: aarch64
+            os: ubuntu-24.04-arm
+            rustflags: ""
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install the toolchain in rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --all-features --all-targets -- -D warnings
+      # Rustdoc warnings are denied through the lints table.
+      - name: Docs
+        run: cargo doc --all-features --no-deps
+      - name: Test
+        run: cargo test --workspace --all-features
